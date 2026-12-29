@@ -47,7 +47,9 @@ class AboutPanel {
 
         section.appendChild(headerDiv);
 
-        section.appendChild(this._createKVRow('软件版本', 'v0.1.0'));
+        const appVersion = chrome.runtime?.getManifest?.().version || '0.2.0';
+
+        section.appendChild(this._createKVRow('软件版本', `v${appVersion}`));
 
         const repoLink = DOM.create('a', 'ud-link', 'https://github.com/weiyunjun/sakidown');
         repoLink.href = 'https://github.com/weiyunjun/sakidown';

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "SakiDown",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "一个基于Chrome Manifest V3标准的哔哩哔哩视频下载和管理插件",
   "icons": {
     "16": "assets/icon.png",

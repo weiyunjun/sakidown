@@ -1,13 +1,13 @@
 ![SakiDown_Banner](./assets/SakiDown_Banner.png)
 
-![Version](https://img.shields.io/badge/version-v0.1.0-blue) ![License](https://img.shields.io/badge/license-MIT-green) ![Chrome](https://img.shields.io/badge/Chrome-Manifest_V3-yellow)
+![Version](https://img.shields.io/badge/version-v0.2.0-blue) ![License](https://img.shields.io/badge/license-MIT-green) ![Chrome](https://img.shields.io/badge/Chrome-Manifest_V3-yellow)
 
 **SakiDown**是一个遵循Chrome Manifest V3标准的哔哩哔哩视频下载和管理插件。基于原生JavaScript开发，无任何外部依赖，开箱即用。
 1. **流式合并算法**：采用原生JavaScript实现了DASH音视频流的解封装与无损合并，配合OPFS存储技术，解决了ffmpeg.wasm在合并大文件时遇到的内存墙问题。
 2. **透明隐私保护**：SakiDown承诺不收集任何用户数据，除Bilibili官方接口外无任何网络请求。代码完全开源且未混淆，逻辑清晰透明。用户可随时查阅或使用AI工具辅助审计源代码，确保数据安全。
 3. **数据安全**：坚持“本地优先”原则，所有运行数据均存储于用户本地。可以完整导出已完成任务的json数据。
 4. **极简交互体验**：集成于浏览器，无需额外登录账号。下载单个视频，在打开视频页面后只需要点击2次鼠标（批量下载点击3次）。可以不点击Chrome插件图标完成插件的全部操作。
-5. **支持全面**：支持当前用户观看范围内非DRM加密的个人投稿/番剧/课堂，完整支持合集/播放列表/稍后再看。支持封面和XML弹幕下载。
+5. **支持全面**：支持当前用户观看范围内非DRM加密的个人投稿/番剧/课堂，完整支持合集/播放列表/稍后再看。支持封面和XML/ASS弹幕下载。
 
 ## 安装
 ### 1. 下载项目文件
@@ -120,10 +120,8 @@ git pull
         "secondary": "hevc"
       },
       "merge": true,
-      "cover": true,
-      "cover_format": "jpg",
-      "danmaku": true,
-      "danmaku_format": "xml",
+      "cover": "jpg",
+      "danmaku": "xml",
       "name": "最佳画质视频+封面+弹幕"
     }
   },
@@ -206,18 +204,12 @@ SakiDown采用了策略优先的设计哲学，这可能不符合手动选择下
 - **边缘情况**：目前的测试覆盖率主要集中在主流场景。在极端网络环境或特定硬件配置下，可能会出现未定义的行为。欢迎提交Issue反馈。
 
 ## 开发路线图
-基于实际开发情况和功能复杂度，目前预估v0.2.0完整版本将于4月初发布。期间会陆续更新下列待办事项中的内容。
-
-### v0.2.0
-- [ ] 文档：技术文档。
-- [ ] 界面交互：UI/UX优化。
-  - [x] 设置界面修改为声明式结构。
-  - [ ] 优化任务管理界面
-- [ ] 注释：数据嗅探、后端、合并算法，UI/UX。
-- [ ] 功能：任务数据的**导入功能**。
-- [x] 功能：ASS格式的弹幕下载。
 
 ### 长期计划
+- [ ] 文档：技术文档。
+- [ ] 界面交互：优化任务管理界面。
+- [ ] 注释：数据嗅探、后端、合并算法，UI/UX。
+- [ ] 功能：任务数据的**导入功能**。
 - [ ] 功能：任务管理，筛选功能。
 - [ ] 功能：任务管理，排序功能。
 - [ ] 功能：下载，nfo刮削功能。

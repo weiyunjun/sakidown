@@ -34,6 +34,12 @@ document.addEventListener('DOMContentLoaded', async () => {
             document.body.style.removeProperty('--ring');
         }
     });
+    const versionEl = document.querySelector('.ud-popup-version');
+
+    if (versionEl && chrome.runtime?.getManifest) {
+        versionEl.textContent = `v${chrome.runtime.getManifest().version}`;
+    }
+
     const btnDownload = document.getElementById('btn-download');
     const btnManager = document.getElementById('btn-manager');
     const btnSettings = document.getElementById('btn-settings');
