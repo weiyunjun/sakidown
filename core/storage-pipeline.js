@@ -24,6 +24,8 @@ const IPC_WRITE_CHUNK_SIZE = 16 * 1024 * 1024;
 
 async function fetchWithRetry(url, options = {}, retries = 3, delay = 2000) {
     for (let i = 0; i <= retries; i++) {
+        let finalUrl = url;
+
         try {
             let fetchOptions = { ...options };
             let timeoutId = null;
@@ -40,6 +42,7 @@ async function fetchWithRetry(url, options = {}, retries = 3, delay = 2000) {
                 const response = await fetch(url, fetchOptions);
 
                 clearTimeout(timeoutId);
+                if (response.url) finalUrl = response.url;
 
                 if (!response.ok) {
                     if (response.status < 500 && response.status !== 429) throw new Error(`HTTP ${response.status}`);
@@ -55,7 +58,9 @@ async function fetchWithRetry(url, options = {}, retries = 3, delay = 2000) {
             }
         } catch (err) {
             if (err.name === 'AbortError' && options.signal?.aborted) throw err;
-            console.warn(`[Network] Fail: ${url} (${err.message})`);
+            const targetInfo = finalUrl && finalUrl !== url ? `${url} -> ${finalUrl}` : url;
+
+            console.warn(`[Network] Fail: ${targetInfo} (${err.message})`);
             if (i === retries) throw err;
             await new Promise((r) => setTimeout(r, delay));
         }
@@ -416,19 +421,6 @@ export class StoragePipeline {
         for (const url of candidateUrls) {
             try {
                 if (!url) continue;
-                const headRes = await fetchWithRetry(
-                    url,
-                    { method: 'HEAD', credentials: 'include', mode: 'cors', signal: signal },
-                    2,
-                    1000,
-                );
-
-                if (headRes.ok) {
-                    validUrl = url;
-                    contentLength = parseInt(headRes.headers.get('Content-Length') || '0', 10);
-                    if (contentLength > 0) break;
-                }
-
                 const probeRes = await fetchWithRetry(
                     url,
                     { headers: { Range: 'bytes=0-0' }, credentials: 'include', mode: 'cors', signal: signal },
@@ -436,11 +428,37 @@ export class StoragePipeline {
                     1000,
                 );
 
-                if (probeRes.ok && probeRes.status === 206) {
+                probeRes.body?.cancel().catch(() => {});
+
+                if (probeRes.status === 206) {
                     validUrl = url;
                     const rangeHeader = probeRes.headers.get('Content-Range');
 
                     if (rangeHeader) contentLength = parseInt(rangeHeader.split('/')[1], 10) || 0;
+
+                    if (contentLength === 0) {
+                        try {
+                            const headRes = await fetchWithRetry(
+                                url,
+                                { method: 'HEAD', credentials: 'include', mode: 'cors', signal: signal },
+                                1,
+                                1000,
+                            );
+
+                            if (headRes.ok) {
+                                contentLength = parseInt(headRes.headers.get('Content-Length') || '0', 10);
+                            }
+                        } catch (headErr) {
+                            if (headErr.name === 'AbortError') throw headErr;
+                        }
+                    }
+
+                    break;
+                }
+
+                if (probeRes.ok) {
+                    validUrl = url;
+                    contentLength = parseInt(probeRes.headers.get('Content-Length') || '0', 10);
                     break;
                 }
             } catch (e) {

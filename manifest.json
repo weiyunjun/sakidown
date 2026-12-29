@@ -30,15 +30,6 @@
     "service_worker": "background/main.js",
     "type": "module"
   },
-  "declarative_net_request": {
-    "rule_resources": [
-      {
-        "id": "ruleset_1",
-        "enabled": true,
-        "path": "rules.json"
-      }
-    ]
-  },
   "content_scripts": [
     {
       "comment": "--- UI Bridge (通用) ---",

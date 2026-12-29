@@ -30,6 +30,42 @@ import { thumbnailManager } from './thumbnail-manager.js';
 import { StoragePipeline } from '../core/storage-pipeline.js';
 import { exportManager } from './export-manager.js';
 
+const BILIBILI_HEADER_RULE_ID = 1;
+let headerRuleReadyPromise = null;
+
+function ensureBilibiliHeaderRule() {
+    if (!headerRuleReadyPromise) {
+        headerRuleReadyPromise = chrome.declarativeNetRequest
+            .updateDynamicRules({
+                removeRuleIds: [BILIBILI_HEADER_RULE_ID],
+                addRules: [
+                    {
+                        id: BILIBILI_HEADER_RULE_ID,
+                        priority: 1,
+                        action: {
+                            type: 'modifyHeaders',
+                            requestHeaders: [
+                                { header: 'Referer', operation: 'set', value: 'https://www.bilibili.com/' },
+                                { header: 'Origin', operation: 'remove' },
+                            ],
+                        },
+                        condition: {
+                            urlFilter: '|http',
+                            initiatorDomains: [chrome.runtime.id],
+                            resourceTypes: ['xmlhttprequest', 'media', 'other'],
+                        },
+                    },
+                ],
+            })
+            .catch((e) => {
+                headerRuleReadyPromise = null;
+                console.error('[Main] Failed to register Bilibili header rule:', e);
+            });
+    }
+
+    return headerRuleReadyPromise;
+}
+
 function initializeConfig() {
     chrome.storage.local.get(['user_theme', 'task_interval', 'show_quick_button', 'fab_position'], (result) => {
         if (!result.user_theme) {
@@ -51,9 +87,16 @@ function initializeConfig() {
 }
 
 setupInterceptor();
+ensureBilibiliHeaderRule();
 historyManager.load();
 initializeConfig();
-Promise.all([taskScheduler.ready, historyManager.ready]).then(() => {
+chrome.runtime.onInstalled.addListener(() => {
+    ensureBilibiliHeaderRule();
+});
+chrome.runtime.onStartup.addListener(() => {
+    ensureBilibiliHeaderRule();
+});
+Promise.all([ensureBilibiliHeaderRule(), taskScheduler.ready, historyManager.ready]).then(() => {
     const allTasks = [...taskScheduler.queue, ...historyManager.history];
 
     thumbnailManager.init(allTasks);
@@ -81,8 +124,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         if (tasks && tasks.length > 0) {
             const tabId = sender.tab ? sender.tab.id : null;
 
-            taskScheduler.addTasks(tasks, tabId);
-            sendResponse({ status: 'success' });
+            ensureBilibiliHeaderRule().finally(() => {
+                taskScheduler.addTasks(tasks, tabId);
+                sendResponse({ status: 'success' });
+            });
         } else {
             sendResponse({ status: 'error', msg: 'Empty tasks' });
         }
@@ -106,8 +151,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         const newTask = historyManager.getTaskForRetry(message.payload);
 
         if (newTask) {
-            taskScheduler.addTasks([newTask], null);
-            historyManager.removeRecord(message.payload);
+            ensureBilibiliHeaderRule().finally(() => {
+                taskScheduler.addTasks([newTask], null);
+                historyManager.removeRecord(message.payload);
+            });
         }
 
         return false;
@@ -188,11 +235,16 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         const newTasks = historyManager.getTasksForRetryBatch(message.payload);
 
         if (newTasks.length > 0) {
-            taskScheduler.addTasks(newTasks, null);
-            historyManager.removeRecords(message.payload);
+            ensureBilibiliHeaderRule().finally(() => {
+                taskScheduler.addTasks(newTasks, null);
+                historyManager.removeRecords(message.payload);
+                sendResponse({ count: newTasks.length });
+            });
+
+            return true;
         }
 
-        sendResponse({ count: newTasks.length });
+        sendResponse({ count: 0 });
 
         return false;
     }
