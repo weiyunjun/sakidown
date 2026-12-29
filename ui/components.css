@@ -810,6 +810,13 @@ input:checked + .ud-slider:before {
     pointer-events: auto;
 }
 
+.ud-floating-menu.fixed-mode {
+    max-height: 360px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
 /* --- 3. 菜单项 (Menu Item) --- */
 .ud-menu-item {
     display: flex;

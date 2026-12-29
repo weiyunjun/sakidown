@@ -450,13 +450,14 @@ const DOMUtils = {
             });
             document.body.appendChild(menu);
             const triggerRect = trigger.getBoundingClientRect();
-            const menuHeight = menu.offsetHeight;
             const viewportHeight = window.innerHeight;
+            const viewportMargin = 12;
 
             menu.style.width = `${triggerRect.width}px`;
             menu.style.left = `${triggerRect.left}px`;
-            const spaceBelow = viewportHeight - triggerRect.top;
-            const spaceAbove = triggerRect.bottom;
+            const menuHeight = menu.offsetHeight;
+            const spaceBelow = viewportHeight - triggerRect.top - viewportMargin;
+            const spaceAbove = triggerRect.bottom - viewportMargin;
             let finalTop = 0;
             let transformOrigin = 'top center';
 
@@ -466,12 +467,18 @@ const DOMUtils = {
             } else if (spaceAbove >= menuHeight) {
                 finalTop = triggerRect.bottom - menuHeight;
                 transformOrigin = 'bottom center';
-            } else {
-                finalTop = triggerRect.top;
+            } else if (spaceAbove > spaceBelow) {
+                const maxHeight = Math.max(80, Math.floor(spaceAbove));
 
-                if (viewportHeight - triggerRect.top < menuHeight) {
-                    menu.style.maxHeight = `${viewportHeight - triggerRect.top - 20}px`;
-                }
+                menu.style.maxHeight = `${maxHeight}px`;
+                finalTop = Math.max(viewportMargin, triggerRect.bottom - Math.min(menuHeight, maxHeight));
+                transformOrigin = 'bottom center';
+            } else {
+                const maxHeight = Math.max(80, Math.floor(spaceBelow));
+
+                menu.style.maxHeight = `${maxHeight}px`;
+                finalTop = triggerRect.top;
+                transformOrigin = 'top center';
             }
 
             menu.style.top = `${finalTop}px`;
@@ -479,7 +486,7 @@ const DOMUtils = {
             const selectedItem = menu.querySelector('.selected');
 
             if (selectedItem) {
-                selectedItem.scrollIntoView({ block: 'start' });
+                menu.scrollTop = Math.max(0, selectedItem.offsetTop - (menu.clientHeight - selectedItem.offsetHeight) / 2);
             }
 
             const scrollHandler = (ev) => {
