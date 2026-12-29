@@ -25,6 +25,8 @@ const ADAPTER_NAME = 'SakiDown';
 
 export class BilibiliAdapter {
     constructor() {
+        this._ugcRequestSeq = 0;
+        this._cachedUgcMeta = null;
         this.init();
     }
 
@@ -211,7 +213,7 @@ export class BilibiliAdapter {
                     this.syncWbiKeys();
                 }
             } else if (path.includes('/video/')) {
-                this.pollUgcState();
+                await this.resolveUgcVideo();
                 this.syncWbiKeys();
             } else if (path.includes('/list')) {
                 let standardPayload = this.buildPlaylistPayload();
@@ -255,56 +257,77 @@ export class BilibiliAdapter {
         }
     }
 
-    pollUgcState() {
-        let vid = null;
-        let partNum = null;
-        const url = new URL(location.href);
-        const path = url.pathname;
-        const ugcMatch = path.match(/\/video\/((BV|av)[a-zA-Z0-9]+)/i);
+    _isMatchingUgcMeta(meta, vid) {
+        if (!meta) return false;
+        const isBvidMatch = meta.bvid === vid;
+        const isAidMatch = Boolean(meta.aid) && `av${meta.aid}`.toLowerCase() === vid.toLowerCase();
 
-        if (!ugcMatch) return;
+        return isBvidMatch || isAidMatch;
+    }
 
-        if (ugcMatch) {
-            vid = ugcMatch[1];
-            partNum = url.searchParams.get('p') || '1';
+    async fetchUgcView(vid) {
+        const isAid = /^av\d+$/i.test(vid);
+        const query = isAid ? `aid=${vid.slice(2)}` : `bvid=${encodeURIComponent(vid)}`;
+        const apiUrl = `https://api.bilibili.com/x/web-interface/view?${query}`;
+        const res = await this._fetchWithTimeout(apiUrl, { credentials: 'include' }, 15000);
+
+        if (!res.ok) {
+            throw new Error(`HTTP ${res.status}`);
         }
 
-        if (this._ugcPollTimer) clearInterval(this._ugcPollTimer);
-        let attempt = 0;
-        const maxAttempts = 25;
+        const json = await res.json();
 
-        this._ugcPollTimer = setInterval(() => {
-            attempt++;
-            const state = window.__INITIAL_STATE__;
+        if (json.code !== 0 || !json.data) {
+            throw new Error(json.message || `错误码 ${json.code}`);
+        }
 
-            if (state && state.videoData) {
-                const isBvidMatch = state.videoData.bvid === vid;
-                const isAidMatch = ('av' + state.videoData.aid).toLowerCase() === vid.toLowerCase();
+        return json.data;
+    }
 
-                if (isBvidMatch || isAidMatch) {
-                    clearInterval(this._ugcPollTimer);
+    async resolveUgcVideo() {
+        const url = new URL(location.href);
+        const ugcMatch = url.pathname.match(/\/video\/((BV|av)[a-zA-Z0-9]+)/i);
 
-                    try {
-                        const meta = state.videoData;
+        if (!ugcMatch) {
+            this._sendFailure('无法识别当前视频地址');
 
-                        const currentVideo = meta.pages[partNum - 1].cid;
-                        let standardPayload = this.buildUgcPayload(meta, currentVideo);
+            return;
+        }
 
-                        standardPayload = this.cleanTitle(standardPayload);
-                        this.broadcastData(standardPayload);
-                    } catch (e) {
-                        console.error(`[adapters/bilibili.js] 内存数据解析失败:`, e);
-                    }
+        const vid = ugcMatch[1];
+        const partNum = Math.max(1, parseInt(url.searchParams.get('p') || '1', 10) || 1);
+        const requestSeq = ++this._ugcRequestSeq;
+        const stateMeta = window.__INITIAL_STATE__?.videoData;
+        let meta = null;
 
-                    return;
-                }
+        try {
+            if (this._isMatchingUgcMeta(stateMeta, vid)) {
+                meta = stateMeta;
+            } else if (this._isMatchingUgcMeta(this._cachedUgcMeta, vid)) {
+                meta = this._cachedUgcMeta;
+            } else {
+                meta = await this.fetchUgcView(vid);
+                if (requestSeq !== this._ugcRequestSeq) return;
+                this._cachedUgcMeta = meta;
             }
 
-            if (attempt >= maxAttempts) {
-                console.warn(`[adapters/bilibili.js] 内存嗅探超时 (av号或bv号不匹配或数据未加载)`);
-                clearInterval(this._ugcPollTimer);
+            const pages = Array.isArray(meta.pages) ? meta.pages : [];
+            const currentVideo = (pages[partNum - 1] || pages[0])?.cid || meta.cid;
+            let standardPayload = this.buildUgcPayload(meta, currentVideo);
+
+            if (!standardPayload || standardPayload.length === 0) {
+                this._sendFailure('视频数据解析为空，请刷新重试');
+
+                return;
             }
-        }, 200);
+
+            standardPayload = this.cleanTitle(standardPayload);
+            this.broadcastData(standardPayload);
+        } catch (e) {
+            if (requestSeq !== this._ugcRequestSeq) return;
+            console.error(`[adapters/bilibili.js] 视频数据获取或解析失败:`, e);
+            this._sendFailure(`视频数据获取失败: ${e.message}`);
+        }
     }
 
     buildUgcPayload(meta, currentVideo) {
@@ -336,7 +359,7 @@ export class BilibiliAdapter {
                         author_image: meta.owner.face,
                         author_url: `https://space.bilibili.com/${meta.owner.mid}`,
                         duration: meta.duration,
-                        pubdate: meta.pub_time,
+                        pubdate: meta.pubdate,
                         page_url: `https://www.bilibili.com/video/${meta.bvid}`,
                         cover_url: meta.pic.replace(/^(https?:)?\/\//, 'https://'),
                         thumbnail_url:
@@ -644,12 +667,23 @@ export class BilibiliAdapter {
         const state = window.__INITIAL_STATE__;
         const resourceList = state.resourceList;
         const url = new URL(location.href);
-        const path = url.pathname;
+        const currentBvid = url.searchParams.get('bvid');
+        const currentOid = url.searchParams.get('oid');
+        const hasUrlTarget = Boolean(currentBvid || currentOid);
+        const currentPartNum = Math.max(1, parseInt(url.searchParams.get('p') || '1', 10) || 1);
         const season_title = state.mediaListInfo.title;
+        const isTargetResource = (resource) => {
+            if (currentBvid) return resource.bvid === currentBvid;
+            if (currentOid) return String(resource.aid) === currentOid;
+
+            return false;
+        };
         const playlistResult = resourceList.flatMap((resource) => {
             const hasPages = resource.pages && resource.pages.length > 0;
 
             if (hasPages) {
+                const targetPageIndex = currentPartNum <= resource.pages.length ? currentPartNum - 1 : 0;
+
                 return resource.pages.flatMap((page, index) => {
                     if (!resource.aid || !resource.bvid || !page.cid) {
                         console.error(`第 ${index + 1} 个子元素数据异常：缺少关键参数！`);
@@ -666,7 +700,11 @@ export class BilibiliAdapter {
                     ];
                     let page_url = `https://www.bilibili.com/video/${resource.bvid}`;
 
-                    if (page.cid === state.cid) {
+                    if (hasUrlTarget) {
+                        if (isTargetResource(resource) && index === targetPageIndex) {
+                            is_current = true;
+                        }
+                    } else if (page.cid === state.cid) {
                         is_current = true;
                     }
 
@@ -722,7 +760,11 @@ export class BilibiliAdapter {
 
                 let is_current = false;
 
-                if (resource.cid === state.cid) {
+                if (hasUrlTarget) {
+                    if (isTargetResource(resource)) {
+                        is_current = true;
+                    }
+                } else if (resource.cid === state.cid) {
                     is_current = true;
                 }
 
